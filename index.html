@@ -134,17 +134,23 @@ const rnd=(a,b)=>a+Math.random()*(b-a);
 const letter=$('letter');
 let ac,playing=false,wanted=true;
 function label2(){$('music').textContent=wanted&&playing?'Music ON':'Music OFF'}
-// Web Audio: decodes the embedded bytes directly, so no media URL is needed
+// The song is decoded while the page loads, so it can start on the tap itself
+let songBuf=null;
+function decodeSong(){
+ return new Promise(done=>{try{
+  const O=window.OfflineAudioContext||window.webkitOfflineAudioContext;
+  const bytes=Uint8Array.from(atob($('song').textContent.trim()),c=>c.charCodeAt(0));
+  new O(2,1,44100).decodeAudioData(bytes.buffer,b=>{songBuf=b;done()},done);
+ }catch(e){done()}});
+}
 function startSong(){
  try{
   if(navigator.audioSession)navigator.audioSession.type='playback';
   ac=new(window.AudioContext||window.webkitAudioContext)();ac.resume();
-  const play=()=>{if(!$('song'))return addEventListener('DOMContentLoaded',play,{once:true});
-  const bytes=Uint8Array.from(atob($('song').textContent.trim()),c=>c.charCodeAt(0));
-  ac.decodeAudioData(bytes.buffer,buf=>{const src=ac.createBufferSource();src.buffer=buf;src.loop=true;src.connect(ac.destination);src.start();playing=true;label2()},label2)};
-  setTimeout(play,900);
-  ac.onstatechange=()=>{playing=ac.state=='running';label2()};
- }catch(e){label2()}
+  if(songBuf){const src=ac.createBufferSource();src.buffer=songBuf;src.loop=true;src.connect(ac.destination);src.start(0);playing=true}
+  ac.onstatechange=()=>{playing=!!songBuf&&ac.state=='running';label2()};
+ }catch(e){}
+ label2();
 }
 // some phones pause audio until another touch
 addEventListener('pointerup',e=>{if(ac&&wanted&&ac.state!='running'&&e.target.id!='music')ac.resume()});
@@ -166,7 +172,6 @@ function photoTex(img){
  return tex(c);
 }
 const ready=Promise.all(PHOTOS.map(load)).then(a=>a.map(photoTex)).catch(()=>null);
-ready.then(()=>{$('open').disabled=false;$('open').textContent='✨ OPEN THE BLUE WORLD ✨'});
 function label(text,size,w,h){
  if(!textTex[text]){const[c,g]=canvas(w,h);g.font=`bold ${size}px "Trebuchet MS",sans-serif`;g.textAlign='center';g.textBaseline='middle';
   g.shadowColor='#1e7bff';g.shadowBlur=18;g.fillStyle='#7cc4ff';g.fillText(text,w/2,h/2);g.fillText(text,w/2,h/2);textTex[text]=tex(c)}
@@ -261,20 +266,32 @@ function loop(now){
 }
 
 for(const n of ['gesturestart','gesturechange'])document.addEventListener(n,e=>e.preventDefault(),{passive:false});
-$('open').onclick=async()=>{
- if(started)return;started=true;
+$('open').onclick=()=>{
+ if(started)return;
+ if(!world){$('nogl').classList.remove('hide');return}
+ started=true;
  startSong();
+ fly();last=performance.now();requestAnimationFrame(loop);
+ $('start').style.opacity=0;setTimeout(()=>$('start').classList.add('hide'),800);
+ $('bar').classList.remove('hide');
+};
+async function prepare(){
+ const loaded=new Promise(r=>document.readyState=='loading'?addEventListener('DOMContentLoaded',r,{once:true}):r());
+ await loaded;
+ const song=decodeSong();
  try{
   renderer=new THREE.WebGLRenderer({antialias:!mobile,alpha:true,powerPreference:'high-performance'});
   renderer.setPixelRatio(Math.min(devicePixelRatio,mobile?1.5:2));
   cardTex=await ready;if(!cardTex)throw 0;
- }catch(e){$('nogl').classList.remove('hide');return}
- document.body.prepend(renderer.domElement);
- scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(60,1,.1,300);
- resize();build();fly();controls(renderer.domElement);requestAnimationFrame(loop);
- $('start').style.opacity=0;setTimeout(()=>$('start').classList.add('hide'),800);
- $('bar').classList.remove('hide');
-};
+  document.body.prepend(renderer.domElement);
+  scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(60,1,.1,300);
+  resize();build();fly();controls(renderer.domElement);
+  camera.position.set(0,0,goal);renderer.render(scene,camera); // upload photos to the GPU now
+ }catch(e){world=null}
+ await song;
+ $('open').disabled=false;$('open').textContent='✨ OPEN THE BLUE WORLD ✨';
+}
+prepare();
 $('music').onclick=()=>{if(!ac)return;if(wanted&&ac.state=='running'){wanted=false;ac.suspend()}else{wanted=true;ac.resume()}label2()};
 let timer;
 const shut=()=>{clearTimeout(timer);letter.classList.add('hide');$('ev').classList.remove('open','lift')};
