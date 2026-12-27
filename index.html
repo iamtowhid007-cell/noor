@@ -207,7 +207,7 @@ function build(){
 }
 const home=()=>innerWidth<innerHeight?48:28;
 let tall=innerWidth<innerHeight;
-function fly(){yaw=tyaw=0;pitch=tpitch=.08;goal=home();dist=140;lastTouch=0}
+function fly(){yaw=tyaw=0;pitch=tpitch=.08;goal=home();dist=140;flyStart=1;lastTouch=0}
 function resize(){
  if(tall!==(innerWidth<innerHeight)){tall=!tall;goal=home()} // glide to the new framing on rotate
  if(renderer){renderer.setSize(innerWidth,innerHeight);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()}
@@ -221,13 +221,13 @@ function fit(){
 }
 
 function controls(el){
- const pts=new Map();let moved=0,gap=0,mouse=null;
+ const pts=new Map();let moved=0,gap=0,from=0,mouse=null;
  const turn=(x,y)=>{tyaw-=x;tpitch=Math.max(-1.2,Math.min(1.2,tpitch+y));lastTouch=performance.now()};
  const spread=()=>{const[a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
  const zoom=f=>{flyStart=0;goal=Math.min(110,Math.max(8,goal*f))};
- el.addEventListener('pointerdown',e=>{el.setPointerCapture(e.pointerId);if(!pts.size)moved=0;held=true;spin=0;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size==2){gap=spread();moved=99}});
+ el.addEventListener('pointerdown',e=>{if(e.isPrimary)pts.clear();el.setPointerCapture(e.pointerId);if(!pts.size)moved=0;held=true;spin=0;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size==2){gap=spread();from=goal;moved=99}});
  el.addEventListener('pointermove',e=>{const o=pts.get(e.pointerId);if(!o)return;const dx=e.clientX-o.x,dy=e.clientY-o.y;o.x=e.clientX;o.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);lastTouch=performance.now();
-  if(pts.size==1){if(e.pointerType=='mouse')turn(dx*.006,dy*.006);else{const a=dx*Math.PI*1.8/innerWidth,n=performance.now();turn(a,dy*.005);spin=spin*.4-a/Math.max(8,n-moveAt)*600;moveAt=n}}else if(pts.size==2){const g=spread();if(g>0){zoom(gap/g);gap=g}}});
+  if(pts.size==1){if(e.pointerType=='mouse')turn(dx*.006,dy*.006);else{const a=dx*Math.PI*1.8/innerWidth,n=performance.now();turn(a,dy*.005);spin=spin*.4-a/Math.max(8,n-moveAt)*600;moveAt=n}}else if(pts.size==2){const g=spread();if(g>10&&gap>10)zoom(from*gap/g/goal)}});
  const end=e=>{if(!pts.delete(e.pointerId))return;
   held=pts.size>0;if(e.type!='pointerup'||performance.now()-moveAt>80)spin=0;
   if(e.type=='pointerup'&&!pts.size&&moved<10){const ray=new THREE.Raycaster();ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera);
@@ -241,7 +241,8 @@ function loop(now){
  requestAnimationFrame(loop);
  const dt=Math.min(.05,(now-last)/1000),t=now/1000;last=now;
  
- dist+=(goal-dist)*(1-Math.pow(1-(dist>goal+5?.025:.08),dt*60)); // slow glide, smooth zoom
+ dist*=Math.pow(goal/dist,1-Math.exp(-dt*(flyStart?1.5:2.8))); // one even, slow-motion glide
+ if(flyStart&&Math.abs(dist-goal)<1)flyStart=0;
  if(!held)tyaw+=dt*.15;
  if(!calm){
   
@@ -257,6 +258,7 @@ function loop(now){
  renderer.render(scene,camera);
 }
 
+for(const n of ['gesturestart','gesturechange'])document.addEventListener(n,e=>e.preventDefault(),{passive:false});
 $('open').onclick=async()=>{
  if(started)return;started=true;
  startSong();
