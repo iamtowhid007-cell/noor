@@ -102,6 +102,7 @@ button{touch-action:manipulation;user-select:none;-webkit-user-select:none}
 #ev.open #seal{opacity:0;pointer-events:none;animation:none}
 #ev #hint{left:0;right:0;top:100%;margin-top:22px;text-align:center}
 #ev.open #hint{opacity:0}
+@media (max-height:500px) and (orientation:landscape){#ev{width:min(640px,84vw);aspect-ratio:580/230}#ev #card{padding:12px 20px}#ev #card h2{font-size:19px;margin-bottom:6px}#ev #card p{margin-bottom:5px}#ev #card div{margin-top:6px}#ev #hint{margin-top:10px}}
 @media (max-width:420px){#ev #card{padding:16px 14px}#ev #card div{gap:4px}#ev #card button{padding:8px 7px;font-size:12px}}
 </style></head><body>
 <div id="start" class="full"><button id="open">✨ OPEN THE BLUE WORLD ✨</button></div>
@@ -115,7 +116,7 @@ button{touch-action:manipulation;user-select:none;-webkit-user-select:none}
   <p>From the moment you came into my life, everything became brighter. You're my best friend, my calm, and my favorite person in the whole world.</p>
   <p>Thank you for every smile, every memory and every little moment we share. I'm so lucky to love you, today and always.</p>
   <p>With love 💙<br>Your Valentine</p>
-  <div><button id="replay">🔄 Replay</button><button id="send">💙 Send Love</button><button id="close">✕ Close</button></div></div>
+  <div><button id="send">💙 Send Love</button><button id="close">✕ Close</button></div></div>
   <div class="e-l"></div><div class="e-r"></div><div class="e-b"></div><div class="e-flap"></div>
   <button id="seal" aria-label="Open the letter">♥︎</button>
   <div id="hint">tap the seal to open ✦</div>
@@ -222,12 +223,12 @@ function fit(){
 
 function controls(el){
  const pts=new Map();let moved=0,gap=0,from=0,mouse=null;
- const turn=(x,y)=>{tyaw-=x;tpitch=Math.max(-1.2,Math.min(1.2,tpitch+y));lastTouch=performance.now()};
+ const turn=(x,y)=>{tyaw-=x*(Math.cos(tpitch)<0?-1:1);tpitch+=y;lastTouch=performance.now()};
  const spread=()=>{const[a,b]=[...pts.values()];return Math.hypot(a.x-b.x,a.y-b.y)};
  const zoom=f=>{flyStart=0;goal=Math.min(110,Math.max(8,goal*f))};
  el.addEventListener('pointerdown',e=>{if(e.isPrimary)pts.clear();el.setPointerCapture(e.pointerId);if(!pts.size)moved=0;held=true;spin=0;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});if(pts.size==2){gap=spread();from=goal;moved=99}});
  el.addEventListener('pointermove',e=>{const o=pts.get(e.pointerId);if(!o)return;const dx=e.clientX-o.x,dy=e.clientY-o.y;o.x=e.clientX;o.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);lastTouch=performance.now();
-  if(pts.size==1){if(e.pointerType=='mouse')turn(dx*.006,dy*.006);else{const a=dx*Math.PI*1.8/innerWidth,n=performance.now();turn(a,dy*.005);spin=spin*.4-a/Math.max(8,n-moveAt)*600;moveAt=n}}else if(pts.size==2){const g=spread();if(g>10&&gap>10)zoom(from*gap/g/goal)}});
+  if(pts.size==1){if(e.pointerType=='mouse')turn(dx*.005,dy*.005);else{const a=dx*Math.PI*1.1/innerWidth,n=performance.now();turn(a,dy*Math.PI*1.1/innerHeight);spin=Math.max(-.8,Math.min(.8,spin*.6-a*(Math.cos(tpitch)<0?-1:1)/Math.max(16,n-moveAt)*250));moveAt=n}}else if(pts.size==2){const g=spread();if(g>10&&gap>10)zoom(from*gap/g/goal)}});
  const end=e=>{if(!pts.delete(e.pointerId))return;
   held=pts.size>0;if(e.type!='pointerup'||performance.now()-moveAt>80)spin=0;
   if(e.type=='pointerup'&&!pts.size&&moved<10){const ray=new THREE.Raycaster();ray.setFromCamera({x:e.clientX/innerWidth*2-1,y:1-e.clientY/innerHeight*2},camera);
@@ -251,9 +252,10 @@ function loop(now){
   hearts.forEach(s=>{s.position.y+=s.userData.v*dt;s.position.x+=Math.sin(t+s.userData.v*5)*.24*dt;if(s.position.y>18)s.position.y=-18});
  }
  if(spin&&!held&&!calm){tyaw+=spin*dt;spin*=Math.exp(-dt*3);lastTouch=now;if(Math.abs(spin)<.02)spin=0}
- const ease=1-Math.exp(-dt*(mobile?10:5));yaw+=(tyaw-yaw)*ease;pitch+=(tpitch-pitch)*ease;
- camera.position.set(Math.sin(yaw)*Math.cos(pitch)*dist,Math.sin(pitch)*dist,Math.cos(yaw)*Math.cos(pitch)*dist);
- camera.lookAt(0,0,0);
+ const ease=1-Math.exp(-dt*(mobile?2.8:4));yaw+=(tyaw-yaw)*ease;pitch+=(tpitch-pitch)*ease;
+  camera.quaternion.setFromEuler(new THREE.Euler(-pitch,yaw,0,'YXZ'));
+ camera.position.set(0,0,dist).applyQuaternion(camera.quaternion);
+ 
  cards.forEach(s=>{s.quaternion.copy(camera.quaternion);if(!calm){const q=t*.7+s.userData.phase;s.rotateY(Math.sin(q)*.3);s.rotateZ(Math.sin(q*1.1)*.07)}});
  renderer.render(scene,camera);
 }
@@ -280,7 +282,6 @@ $('mail').onclick=()=>{shut();const st=$('stage');st.style.transition='none';st.
 $('ev').onclick=()=>{const e=$('ev');if(e.classList.contains('open'))return;e.classList.add('open');fit();timer=setTimeout(()=>e.classList.add('lift'),700)};
 letter.onclick=e=>{if(e.target===letter)shut()};
 $('close').onclick=e=>{e.stopPropagation();shut()};
-$('replay').onclick=()=>{shut();spin=0;fly()};
 
 $('send').onclick=()=>{for(let i=0;i<40;i++){const h=document.createElement('span');h.className='fly';h.textContent=['💙','💙','💙','💙','💙'][i%5];
  h.style.cssText=`left:${rnd(2,92)}vw;font-size:${rnd(18,42)}px;animation-delay:${rnd(0,1.2)}s`;document.body.append(h);setTimeout(()=>h.remove(),4500)}};
